@@ -661,7 +661,7 @@ const OP=o=>`<span class="op">${o}</span>`;
 /* ---------- Zustand ---------- */
 const S0={name:'',points:0,done:{},awarded:{},solved:{},maxStep:{},stepIdx:{},hints:0,quiz:{},teacher:false,sim:{},timer:null,bossHints:{},sci:false,seen:{},
   stufe:null,help:{},ampel:{},notes:{},votes:{},shop:{},team:{},tp:{},kg:{},kette:{},plan:null,balken:null,
-  ik:{},fa:{},ikb:{},gruppe:null,ver:{},gp:{}};   // ik: Ich-kann-Ampel je Level (nur lokal) · fa: Fehleranalyse je Schritt · ver: Fehlversuche bis zur Lösung · gp: Ergebnis der Gegenprobe je Level · ikb: Handzeichen-Auswertung (Lehrkraft) · gruppe: 2 oder 3
+  ik:{},fa:{},ikb:{},gruppe:null,ver:{},gp:{},tr:{},trP:0,exit:null};   // ik: Ich-kann-Ampel je Level (nur lokal) · fa: Fehleranalyse je Schritt · ver: Fehlversuche bis zur Lösung · gp: Ergebnis der Gegenprobe je Level · ikb: Handzeichen-Auswertung (Lehrkraft) · gruppe: 2 oder 3 · tr: Trainingsraum je Verfahren · exit: Selbstkontrolle des Exit-Tickets
 let state;
 /* Freigabe für die ganze Klasse: CONFIG.freigabe={url:'../freigabe.json',etappe:N} (build_sim.py --freigabe ... --etappe N).
    Steht in der Datei {"frei_bis": M} mit M >= N, gilt der freie Modus (FREI): alle Stationen und Schritte offen, Freigabe- und
@@ -984,13 +984,29 @@ function rankName(i){if(!SACH)return RANKS[i];const k=CONFIG.kompetenz;return k&
 // Inhalte verwenden weiter die ursprünglichen Indizes: recap:[li,si] und levelOpen(n) werden umgerechnet (ORIG).
 let ORIG=[],HALTS=[],KLASSEN=[],PARTNER=[],KETTEN=[],LABOR=[],VERSUCHE=[];
 const haltCode=n=>String(1000+hashStr(CONFIG.key+'|halt|'+n)%9000);
+const exitCode=n=>String(1000+hashStr(CONFIG.key+'|exit|'+n)%9000);
+/* Exit-Ticket (EXIT={frage,minuten,aufgaben:[{text,loesung,kurz,ueben,training}]} in content.js, sonst nichts): eigene Etappe nach dem Abschlussquiz.
+   Bearbeitet wird es am Anfang der nächsten Übungsstunde: Code 1 öffnet die Aufgaben (ohne Hilfen, Antworten ins Heft),
+   Code 2 zeigt die Lösung. Danach tragen die Schüler ein, was richtig war. Das Ergebnis steht neben der Ich-kann-Ampel (Gegenprobe). */
+const hatExit=()=>typeof EXIT!=='undefined'&&!!EXIT&&!!(EXIT.aufgaben||[]).length;
+function warmHinten(){if(PRAK()||CONFIG.aufwaermen!=='hinten'||typeof AUFWAERMEN==='undefined'||!AUFWAERMEN||!AUFWAERMEN.length)return;const A=AUFWAERMEN;
+  LEVELS.push({title:'Wiederholung (freiwillig)',tag:'Wiederholung',sub:`${A.length} kurze Fragen aus den letzten Etappen`,badge:'🔁 Wiederholt',num:'🔁',icon:'🔁',short:'Wiederholung',roadH:'Zusatz',warm:true,opt:true,
+    steps:A.map((q,k)=>Object.assign({type:'mcq',title:`Wiederholung ${k+1}/${A.length}`+(q.woche!=null?(typeof q.woche==='number'?` · aus Etappe ${q.woche}`:` · ${q.woche}`):''),hints:[]},q))})}
+function exitAnhaengen(){if(!hatExit()||PRAK()||LEVELS.some(L=>L.exit))return;
+  LEVELS.push({title:'Exit-Ticket',tag:'Exit-Ticket',sub:'Am Anfang der nächsten Übungsstunde, ohne Hilfen',badge:'🎟️ Exit-Ticket',num:'🎟️',icon:'🎟️',short:'Exit-Ticket',roadH:'Üben',exit:true,
+    steps:[{type:'freigabe',code:exitCode(0),title:G('🎟️ ','')+'Exit-Ticket: Start in der Übungsstunde',
+        msg:`Das Exit-Ticket ${G('bearbeitest du','bearbeiten Sie')} am Anfang der nächsten Übungsstunde, ohne Hilfen. Es zeigt, was vom Lernen hängen geblieben ist. ${G('Leg dein Heft bereit.','Legen Sie Ihr Heft bereit.')} Die Lehrkraft nennt den <b>Freigabecode</b>.`},
+      {type:'exit',title:'Exit-Ticket: Antworten ins Heft'},
+      {type:'freigabe',code:exitCode(1),title:'Lösung freischalten',msg:`${G('Bist du','Sind Sie')} fertig? Wenn alle fertig sind, nennt die Lehrkraft den <b>Freigabecode</b> für die Lösung.`},
+      {type:'exitLsg',title:'Lösung: '+G('Was hattest du richtig?','Was hatten Sie richtig?')}]})}
+function exitAmpel(){const v=[];LEVELS.forEach(L=>{if(!ikOn(L))return;const R=state.ik[L._o]||{};(L.ichkann||[]).forEach((t,i)=>{const a=(R.n||{})[i]||(R.v||{})[i];if(a)v.push(a)})});return v}
 const kgCode=n=>String(1000+hashStr(CONFIG.key+'|klasse|'+n)%9000);
 const regelCode=()=>String(1000+hashStr(CONFIG.key+'|regeln')%9000);
 const laborCode=()=>String(1000+hashStr(CONFIG.key+'|labor')%9000);
 const versuchCode=n=>String(1000+hashStr(CONFIG.key+'|versuch|'+n)%9000);
 const praesCode=()=>String(1000+hashStr(CONFIG.key+'|praes')%9000);
 // Präsentation des Lernblatts am Ende: 15 min (ab 45 min Einheit), sonst kürzer. CONFIG.praes = {aufgaben:[…], gruppen:n} ist optional.
-const praesMin=()=>{const m=CONFIG.minuten||90;return m>=45?15:m>=30?10:5};
+const praesMin=()=>{const P=CONFIG.praes||{};if(P.minuten)return P.minuten;const m=CONFIG.minuten||90;return m>=45?15:m>=30?10:5};   // CONFIG.praes.minuten setzt die Dauer fest
 const zuhoerListe=()=>[G('Vergleiche mit deinem Lernblatt: ✓ bei gleichem Ergebnis, ? bei anderem oder Unklarem.','Vergleichen Sie mit Ihrem Lernblatt: ✓ bei gleichem Ergebnis, ? bei anderem oder Unklarem.'),
   G('Formuliert als Gruppe eine Rückfrage oder Ergänzung (eine Zeile auf dem Lernblatt).','Formulieren Sie als Gruppe eine Rückfrage oder Ergänzung (eine Zeile auf dem Lernblatt).')];
 function praesAufgaben(){const P=CONFIG.praes||{};if(P.aufgaben&&P.aufgaben.length)return P.aufgaben.map(plain);
@@ -1041,6 +1057,9 @@ function versuchMsg(n){const X=VERSUCHE[n],V=X.V;
   return `<div class="gzu"><h3>${G('📵 ','')}Geräte zur Seite</h3><p>${G('Legt Tablet und Handy jetzt zur Seite und arbeitet am echten Aufbau. Tragt jeden Messwert sofort auf Seite 1 des Lernblatts ein.','Legen Sie Tablet und Handy jetzt zur Seite und arbeiten Sie am echten Aufbau. Tragen Sie jeden Messwert sofort auf Seite 1 des Lernblatts ein.')}</p>
    ${V.auftrag?`<div class="task">${val(V.auftrag)}</div>`:''}<p>Zeit: ca. <b>${V.minuten||CONFIG.versuchMinuten||15} min</b>. ${G('Wenn eure Messtabelle vollständig ist, zeigt ihr sie der Lehrkraft. Sie nennt den <b>Freigabecode</b> für die Auswertung.','Wenn die Messtabelle vollständig ist, zeigen Sie sie der Lehrkraft. Sie nennt den <b>Freigabecode</b> für die Auswertung.')}</p></div>
    <details class="given"><summary>Meine Rollenkarte</summary><div class="gb">${vKarten(V)||'Noch keine Rolle gewählt.'}</div></details>`}
+/* Zufall für Trainingsraum-Generatoren: ZZ(a,b,ohne) ganze Zahl von a bis b (ohne die Werte in ohne), ZW(liste) ein Element */
+function ZZ(a,b,ohne){const o=ohne||[];let x,k=0;do{x=a+Math.floor(Math.random()*(b-a+1));k++}while(o.includes(x)&&k<50);return x}
+function ZW(l){return l[Math.floor(Math.random()*l.length)]}
 function prepLevels(){
   LEVELS.forEach((L,i)=>{L._o=i;L.steps.forEach(S=>{if(Array.isArray(S.recap)&&LEVELS[S.recap[0]])S._rc=[LEVELS[S.recap[0]],LEVELS[S.recap[0]].steps[S.recap[1]]]})});   // Schritt als Objekt: eingefügte Schritte verschieben die Indizes
   const out=[];HALTS=[];KLASSEN=[];PARTNER=[];KETTEN=[];LABOR=[];VERSUCHE=[];MG={};
@@ -1050,10 +1069,12 @@ function prepLevels(){
     steps:[{type:'info',title:'Gleich: Präsentation des Lernblatts',html:()=>praesHTML(),mount:c=>{if(state.teacher){const b=document.createElement('button');b.className='btn sec';b.style.cssText='width:100%;margin-top:8px';b.textContent='🎲 Auslosen (Beamer)';b.onclick=openLosen;c.appendChild(b)}}},
       {type:'freigabe',code:praesCode(),title:G('📵 Geräte zu','Geräte zu'),msg:`<div class="gzu"><h3>${G('📵 ','')}Geräte zu</h3><p>${G('Legt iPad, Handy und Laptop jetzt weg (Display nach unten oder Deckel zu). Nehmt Lernblatt und Stift.','Legen Sie iPad, Handy und Laptop jetzt weg (Display nach unten oder Deckel zu). Nehmen Sie Lernblatt und Stift.')}</p><p><b>Zuhör-Auftrag</b></p><ol>${zuhoerListe().map(t=>`<li>${t}</li>`).join('')}</ol><p>Wenn Präsentation und Rückfragen vorbei sind, nennt die Lehrkraft den <b>Freigabecode</b>.</p></div>`}]});
   // Spielregeln: kurze Übersicht vor dem Start, Freigabe mit Code, damit wirklich alle die Regeln kennen
-  {const L0=LEVELS[0]||{};out.push({title:'Spielregeln',tag:'Regeln',sub:G('Sterne, Hilfen, Haltepunkte, Klassenbalken','Punkte, Hilfen, Haltepunkte, Klassenbalken'),badge:'📜 Regeln gelesen',num:'📜',icon:'📜',hour:L0.hour,short:'Regeln',roadH:L0.roadH||'Start',regeln:true,
+  // CONFIG.regeln=false: ohne Spielregeln, die Klasse startet direkt mit dem Einstieg (wenn sie die Regeln aus früheren Etappen kennt)
+  if(CONFIG.regeln!==false){const L0=LEVELS[0]||{};out.push({title:'Spielregeln',tag:'Regeln',sub:G('Sterne, Hilfen, Haltepunkte, Klassenbalken','Punkte, Hilfen, Haltepunkte, Klassenbalken'),badge:'📜 Regeln gelesen',num:'📜',icon:'📜',hour:L0.hour,short:'Regeln',roadH:L0.roadH||'Start',regeln:true,
     steps:[{type:'info',title:'So läuft es: die Regeln in Kürze',html:()=>regelnHTML()}].concat(PRAK()?[]:[
       {type:'freigabe',code:regelCode(),title:'Weiter nach den Regeln',msg:'Lest die vier Regeln. Wenn alles klar ist, nennt eure Lehrkraft den <b>Freigabecode</b>.'}])})}
-  if(!PRAK()&&typeof AUFWAERMEN!=='undefined'&&AUFWAERMEN&&AUFWAERMEN.length){const A=AUFWAERMEN,L0=LEVELS[0];
+  // CONFIG.aufwaermen='hinten': das Aufwärmen steht nicht vor dem Einstieg, sondern als freiwillige Wiederholung nach dem Quiz (warmHinten)
+  if(!PRAK()&&CONFIG.aufwaermen!=='hinten'&&typeof AUFWAERMEN!=='undefined'&&AUFWAERMEN&&AUFWAERMEN.length){const A=AUFWAERMEN,L0=LEVELS[0];
     out.push({title:'Aufwärmen',tag:'Wiederholung',sub:`${A.length} kurze Fragen aus den letzten Wochen`,badge:'🔥 Aufgewärmt',num:'🔥',icon:'🔥',hour:L0.hour,short:'Aufwärmen',roadH:L0.roadH||'Start',warm:true,
       steps:A.map((q,k)=>Object.assign({type:'mcq',title:`Aufwärmen ${k+1}/${A.length}`+(q.woche!=null?(typeof q.woche==='number'?` · aus Woche ${q.woche}`:` · ${q.woche}`):''),hints:[]},q,
         k===0&&!q.text?{text:'Drei kurze Fragen aus den letzten Wochen zum Warmwerden. Du kannst das Aufwärmen auch auslassen und gleich mit dem Einstieg anfangen.'}:{}))})}
@@ -1389,8 +1410,8 @@ function fehlerGate(go){const ha=$('#hintArea');if(!faOk()||ctx.fa||!ha){go();re
 function faSumme(){const n={};Object.values(state.fa||{}).forEach(x=>{const id=FA_ALT[x]||x;n[id]=(n[id]||0)+1});return FEHLERTYPEN().filter(f=>n[f.id]).map(f=>({f,n:n[f.id]})).sort((a,b)=>b.n-a.n)}
 
 /* ---------- Rollen in der Zusammenarbeit: Leiste über jeder Aufgabe ---------- */
-const NOROLE=['messung','vrolle','info','ampel','naechster','freigabe','plenum','kette','plan','vote','rolle','kahoot','quizEnd'];
-const workLevel=L=>!(L.warm||L.regeln||L.praes||L.plenum||L.ki!=null||L.quiz||L.partner||L.versuch||L.sicherheit)&&LEVELS.indexOf(L)!==einIdx();   // L.klasse am Level ist die Angabe, die eingefügte Etappe hat ki
+const NOROLE=['exit','exitLsg','training','messung','vrolle','info','ampel','naechster','freigabe','plenum','kette','plan','vote','rolle','kahoot','quizEnd'];
+const workLevel=L=>!(L.exit||L.opt||L.training||L.warm||L.regeln||L.praes||L.plenum||L.ki!=null||L.quiz||L.partner||L.versuch||L.sicherheit)&&LEVELS.indexOf(L)!==einIdx();   // L.klasse am Level ist die Angabe, die eingefügte Etappe hat ki
 // Rotationszähler: wie viele Arbeits-Etappen (Level, Gegner, Finale) vor dieser liegen
 function rolRot(li){return LEVELS.slice(0,li).filter(workLevel).length}
 function rolBelegung(li,si){const L=LEVELS[li],k=L.steps.slice(0,si).filter(x=>!NOROLE.includes(x.type)).length,r=rolRot(li);
@@ -1467,7 +1488,7 @@ function finishLevel(){
     if(L.partner){const T=state.team[L._o]||{},tb=teamBonus(i);if(T.solo)lines.push('Allein gelöst (Solo-Freigabe): kein Teambonus');else{b+=tb;lines.push(`Teambonus${tb<15?' (nach Fehlversuchen)':''}: <b>+${tb} ⭐</b>`)}}
     state.points+=b;updPts()}
   state.stepIdx[i]=0;save();confetti();
-  const r1=rankIdx(),ub=uebenFor(L);let last=i===LEVELS.length-1,nxI=i+1,toHome=false;
+  const r1=rankIdx(),ub=uebenFor(L);let last=i===LEVELS.length-1||(!L.exit&&!L.opt&&LEVELS.slice(i+1).every(X=>X.exit||X.opt)),nxI=i+1,toHome=false;
   if(FREE()){const O=homeOrder(),c=O.slice(O.indexOf(i)+1).concat(O).find(j=>j!==i&&!state.done[j]&&isOpen(j));
     if(c!=null){nxI=c;last=false}else if(LEVELS.every((l,j)=>state.done[j]))last=true;else{last=false;toHome=true}}
   const nx=LEVELS[nxI];
@@ -1733,7 +1754,7 @@ function balkenState(){if(!state.balken||!Array.isArray(state.balken.e))state.ba
 // Erreichbare Sterne einer Etappe beim ersten Versuch, so wie solved() und finishLevel() sie vergeben (ohne Bonus, Knobel, Zwilling und Quiz):
 // Aufgabe 10, beim Gegner 15, Notiz am Haltepunkt und „Mein nächster Schritt“ 5, Abstimmung vorher 5 und nachher 10,
 // Etappe 20 (Aufwärmen und Haltepunkt 10), Sieg über einen Gegner +30, Teambonus +15. Die eingefügte Klassen-Gegner-Etappe zählt mit.
-function etappeMax(L){if(L.regeln||L.praes||L.quiz)return 0;
+function etappeMax(L){if(L.regeln||L.praes||L.quiz||L.exit||L.opt||L.training)return 0;
   const a=L.steps.reduce((s,S)=>{if(S.bonus||S.knobel||['info','freigabe','rolle','ampel'].includes(S.type))return s;
     if(S.type==='plenum'||S.type==='naechster')return s+5;if(S.type==='vote')return s+(S.phase==='nach'?10:5);return s+(L.boss?15:10)},0);
   return a+(L.warm||L.plenum?10:20)+(L.boss?30:0)+(L.partner?15:0)}
@@ -1858,6 +1879,9 @@ function solText(S){
      case 'akte':return t+(S.q?plain(S.q)+' → '+A(plain(S.o.find(o=>o.ok).t)):'Experiment-Akte (lesen)');
      case 'plenum':{const H=HALTS[S.hi].H;return t+'Offene Frage: '+plain(H.frage)+' · Impulse: '+A((H.impulse||[]).map(plain).join(' / '))}
      case 'freigabe':return t+'Freigabecode '+A(S.code||HALTS[S.hi].code);
+     case 'exit':return t+'<ol>'+EXIT.aufgaben.map(x=>`<li>${plain(val(x.text))} → ${A(plain(val(x.loesung)))}</li>`).join('')+'</ol>';
+     case 'exitLsg':return t+'Selbstkontrolle (richtig, teilweise, falsch), individuell';
+     case 'training':return t+'Trainingsraum mit Zufallsaufgaben: '+A((S.verfahren||[]).map(v=>v.name).join(' · '));
      case 'kette':return t+'Plan: '+A(S.schritte.map((x,k)=>(k+1)+'. '+plain(x.t)+(x.fach?' ('+plain(x.fach)+')':'')).join(' → ')+' → '+plain(S.ziel));
      case 'plan':return t+'individuelle Reihenfolge; Voraussetzungen: '+A((CONFIG.modules||[]).map(m=>m.name+((m.needs||[]).length?' nach '+m.needs.map(n=>modInfo(n).name).join(', '):' frei')).join(' · '));
      case 'rolle':return t+'Gruppengröße, Rolle (A, B, zu dritt auch C) und Teamnummer wählen; Solo-Freigabe mit dem Lehrkraft-Code';
@@ -2095,6 +2119,52 @@ const W={
     state.plan=order.slice();save();fb.className='fb ok';fb.innerHTML=`✅ Dein Plan steht: ${order.map((id,k)=>`${k+1}. ${modInfo(id).name}`).join(' → ')}${S.okfb?'<br>'+S.okfb:''}`;b.disabled=true;api.solved()};
   draw();api.setAuto(()=>{order=planAuto();draw();b.click()});
  },
+ // Exit-Ticket: Aufgaben ohne Hilfen und ohne Rückmeldung, Antworten ins Heft
+ exit:(c,S,api)=>{const A=EXIT.aufgaben;
+  c.insertAdjacentHTML('beforeend',`<div class="merke"><b>${G('✏️ ','')}So geht's:</b> ${G('Schreib','Schreiben Sie')} die Antworten ins Heft, mit Rechnung oder einem Satz, wie in der Klausur. ${G('Leg','Legen Sie')} Hilfen, Rechner und Lernblatt weg. ${G('Du hast','Sie haben')} etwa ${EXIT.minuten||7} Minuten.</div>
+   <ol class="exitl">${A.map(x=>`<li><p class="auftrag">${val(x.text)}</p></li>`).join('')}</ol>`);
+  solved(true);ctx.auto=()=>{}},
+ // Lösung des Exit-Tickets: je Aufgabe richtig, teilweise oder falsch, danach Hinweise fürs Üben und Gegenprobe zur Ampel
+ exitLsg:(c,S,api)=>{const A=EXIT.aufgaben,E=state.exit||{w:{}},W3={r:'✅ richtig',t:'🟡 teilweise',f:'❌ falsch'};
+  c.insertAdjacentHTML('beforeend',`<p>${G('Vergleiche','Vergleichen Sie')} jede Antwort im Heft mit der Lösung. ${G('Sei','Seien Sie')} ehrlich: Das Ergebnis ${G('siehst nur du','sehen nur Sie')}.</p>
+   <ol class="exitl">${A.map((x,i)=>`<li><p class="auftrag">${val(x.text)}</p><div class="hintbox"><b>Lösung:</b> ${val(x.loesung)}</div><div class="dbtns" data-i="${i}">${Object.keys(W3).map(k=>`<button data-w="${k}" class="${E.w[i]===k?'ok':''}">${W3[k]}</button>`).join('')}</div></li>`).join('')}</ol><div class="fb" id="exitFb"></div>`);
+  const fb=$('#exitFb',c);
+  const fertig=()=>{if(A.some((x,i)=>!E.w[i]))return;state.exit=E;save();
+    const r=A.filter((x,i)=>E.w[i]==='r').length,amp=exitAmpel(),g=amp.length?amp.filter(a=>a==='g').length/amp.length:0,quote=r/A.length;
+    const offen=A.filter((x,i)=>E.w[i]!=='r');
+    const tipp=offen.map(x=>`<li>${x.kurz?val(x.kurz)+': ':''}${[x.ueben?'Üben ('+x.ueben+')':'',x.training?'Trainingsraum „'+x.training+'“':''].filter(Boolean).join(' oder ')||'Lösung genau lesen und die Aufgabe noch einmal rechnen'}</li>`).join('');
+    fb.className='fb ok';fb.innerHTML=`<b>${r} von ${A.length} richtig.</b> ${G('Zeig','Zeigen Sie')} das gleich per Handzeichen.`+
+      (offen.length?`<div class="newterms ueb"><b>📝 Damit ${G('übst du','üben Sie')} jetzt zuerst:</b><ul style="margin:4px 0 0">${tipp}</ul></div>`:`<div class="newterms ueb"><b>💪 Alles richtig.</b> Im Üben ${G('kannst du','können Sie')} gleich AFB III, Bonus oder den Trainingsraum wählen.</div>`)+
+      (amp.length?(g>=.5&&quote<.67?`<p class="abgl warn">${G('⚠️ ','')}<b>Gegenprobe:</b> ${G('Deine','Ihre')} Ich-kann-Ampel war überwiegend grün, im Exit-Ticket ${G('hattest du','hatten Sie')} weniger als zwei Drittel richtig. Das ist nach ein paar Tagen normal. Genau dafür ist das Üben da.</p>`
+        :g<.5&&quote>=.67?`<p class="abgl gut">${G('💡 ','')}<b>Gegenprobe:</b> Das Exit-Ticket lief besser als ${G('deine','Ihre')} Ampel. ${G('Du kannst','Sie können')} mehr, als ${G('du denkst','Sie denken')}.</p>`
+        :`<p class="abgl gut"><b>Gegenprobe:</b> Ampel und Exit-Ticket passen zusammen.</p>`):'');
+    if(!ctx.solved)solved(false,5*r)};
+  $$('.dbtns',c).forEach(d=>d.addEventListener('click',e=>{const b=e.target.closest('[data-w]');if(!b)return;const i=+d.dataset.i;E.w[i]=b.dataset.w;
+    $$('[data-w]',d).forEach(x=>x.classList.toggle('ok',x===b));fertig()}));
+  if(A.every((x,i)=>E.w[i]))fertig();
+  ctx.auto=()=>{A.forEach((x,i)=>{const b=$(`.dbtns[data-i="${i}"] [data-w="r"]`,c);b&&b.click()})}},
+ // Trainingsraum: Zufallsaufgaben je Verfahren (verfahren:[{id,name,gen}], gen() liefert einen Schritt vom Typ calc, mcq, decide oder cloze).
+ // Freiwillig: Weiter ist sofort frei. „Verfahren sitzt“ nach ziel (Standard 3) Aufgaben in Folge beim ersten Versuch ohne „Lösung zeigen“.
+ training:(c,S,api)=>{const V=S.verfahren||[],ZIEL=S.ziel||3;if(!state.tr)state.tr={};const T=state.tr,st=id=>T[id]||(T[id]={n:0,ok:0,serie:0,sitzt:0});
+  $('#bNext').disabled=false;state.solved[ctx.key]=1;state.maxStep[cur.li]=Math.max(state.maxStep[cur.li]||0,cur.si+1);save();
+  let wahl=null;const kopf=document.createElement('div'),feld=document.createElement('div');c.appendChild(kopf);c.appendChild(feld);
+  const zeigKopf=()=>{const n=V.reduce((a,v)=>a+st(v.id).n,0);
+    kopf.innerHTML=`<div class="merke"><b>${G('🏋️ ','')}Trainingsraum:</b> Aufgaben mit immer neuen Zahlen. Wenn ${G('du','Sie')} ${ZIEL} Aufgaben eines Verfahrens nacheinander beim ersten Versuch ${G('löst','lösen')}, sitzt das Verfahren. Das ist freiwillig. ${G('Du kannst','Sie können')} jederzeit auf „Weiter“ tippen.<br><b>Aufgaben gerechnet: ${n}</b></div>
+     <div class="wahlb trw"><button class="chip ${wahl==null?'sel':''}" data-v="">🔀 Gemischt</button>${V.map(v=>{const s=st(v.id);return `<button class="chip ${wahl===v.id?'sel':''}" data-v="${v.id}">${s.sitzt?'✅ ':''}${v.name} <small>${s.sitzt?'sitzt':s.serie+'/'+ZIEL}</small></button>`}).join('')}</div>`;
+    $$('[data-v]',kopf).forEach(b=>b.onclick=()=>{wahl=b.dataset.v||null;neu()})};
+  const neu=()=>{let pool=wahl?V.filter(v=>v.id===wahl):V.filter(v=>!st(v.id).sitzt);if(!pool.length)pool=V;const v=ZW(pool),s=st(v.id),X=v.gen();
+    let fehl=0,zeig=false,fertig=false,rev=null;feld.innerHTML='';zeigKopf();
+    const card=document.createElement('div');card.className='card twin';card.innerHTML=`<div class="kicker">${G('🏋️ ','')}${v.name}</div>${X.title?`<h3>${X.title}</h3>`:''}${X.text?`<p class="auftrag">${val(X.text)}</p>`:''}${X.pre?X.pre():''}`;feld.appendChild(card);
+    const nb=()=>{const b=addCheckBtn(card,'Nächste Aufgabe ▶','sec');b.onclick=neu};
+    const a2={card,solved:()=>{if(fertig)return;fertig=true;s.n++;
+        if(!zeig&&!fehl){s.ok++;s.serie++;if((state.trP||0)<30){state.trP=(state.trP||0)+2;state.points+=2;updPts();floatPts('+2')}}else s.serie=0;
+        if(s.serie>=ZIEL&&!s.sitzt){s.sitzt=1;toast(`${G('✅ ','')}<b>${v.name}</b>: Verfahren sitzt!`)}
+        save();zeigKopf();const r=$('.trrev',card);if(r)r.remove();nb()},
+      wrong:()=>{fehl++;if(fehl>=2&&rev&&!$('.trrev',card)){const b=addCheckBtn(card,'👁 Lösung zeigen (zählt nicht für die Serie)','sec trrev');b.onclick=()=>{zeig=true;b.remove();rev()}}},
+      setAuto:f=>{rev=f}};
+    const a0=ctx.auto;W[X.type](card,X,a2);if(!rev&&ctx.auto!==a0)rev=ctx.auto;
+    ctx.auto=()=>{if(!fertig&&rev)rev()}};
+  neu()},
  freigabe:(c,S,api)=>{const B={code:S.code||HALTS[S.hi].code},halt=S.hi!=null&&S.kn==null&&S.kg==null&&!S.code?S.hi:null;
   c.insertAdjacentHTML('beforeend',`<p>${val(S.msg)||'Wartet, bis ihr die Frage im Plenum besprochen habt. Danach nennt eure Lehrkraft den <b>Freigabecode</b>.'}</p>${state.teacher?`<p class="tip">Lehrkraft-Modus: Der Code ist <b>${B.code}</b>.</p>`:''}`);
   const row=document.createElement('div');row.className='crow';row.innerHTML='<span>Freigabecode:</span><input inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Freigabecode">';c.appendChild(row);
@@ -2359,7 +2429,7 @@ function buildQuizLevel(){
    .concat([{type:'quizEnd'}]);
 }
 function start(){
-  if(typeof QUIZ==='undefined')window.QUIZ=[];state=load();if(CONFIG.codeHash)state.teacher=lkAngemeldet();freigabeLaden();SACH=CONFIG.stil==='sachlich';document.title=CONFIG.title;prepLevels();if(!PRAK())buildQuizLevel();calcInit();setBodyCls();sachInit();
+  if(typeof QUIZ==='undefined')window.QUIZ=[];state=load();if(CONFIG.codeHash)state.teacher=lkAngemeldet();freigabeLaden();SACH=CONFIG.stil==='sachlich';document.title=CONFIG.title;prepLevels();if(!PRAK())buildQuizLevel();warmHinten();exitAnhaengen();calcInit();setBodyCls();sachInit();
   $('#bNext').onclick=()=>{const L=LEVELS[cur.li];if(cur.si<L.steps.length-1){cur.si++;renderStep();return}
     if(bossFree(cur.li)&&!state.teacher&&!FREI){const td=bossTodo(cur.li);if(td.length){toast(`Noch offen: ${td.map(i=>plain(L.steps[i].title||'Aufgabe')).join(', ')}`);goStep(td[0]);return}}
     finishLevel()};
@@ -2382,12 +2452,13 @@ const CONFIG={
   certTitle:'Laborausweis', certSub:'Prozentfaktor und Modellgleichung · Laborkarte LK-5', certButton:'Meinen Laborausweis zeigen',
   nextTime:'Gleich übst du das Gelernte in „Üben“. Als Nächstes untersuchst du, nach welcher Zeit sich ein Wert halbiert. ⏳',
   minuten:45,
-  kuerzung:[{stufe:4,was:'Level 1: Erkundung „Ben gegen Sara“ als Bonus ans Ende des Levels verschoben. Fester Betrag gegen festen Prozentsatz bleibt Pflicht in „Rechnen für das Prüflabor“ (Abnahme im 5. Jahr), in Leons Rechnung und in der Laborkarte.'}],
+  regeln:false, aufwaermen:'hinten', praes:{minuten:5,aufgaben:['die Laborkarte mit eigener Kontrollfrage']},   // schneller Start: direkt mit dem Einstieg, Kontextteil kurz
+  kuerzung:[{stufe:3,was:'Quiz auf 3 Fragen, davon 2 Transferfragen (das Exit-Ticket fragt den Kern am Anfang des Übens ab).'},{stufe:4,was:'Level 2: „Das Oszilloskop“ als Bonus. Das Zurückrechnen bleibt Pflicht im Lösungsbeispiel „So rechnet Sara zurück“ (Netzgerät), im Exit-Ticket (Aufgabe 2) und in Aufgabe e des Übens. Laborkarte und Merkkasten nutzen jetzt das Netzgerät.'},{stufe:5,was:'Gegner: „Zwei Prüfleuchten“ und „Leons Rechnung zur Messbrücke“ als Bonus (wie 11BC Etappe 6, unter der Tabelle). Die Falle „fester Betrag statt Prozentsatz“ bleibt Pflicht in der Abnahme im 5. Jahr (Level 1), in der Kontrollfrage der Laborkarte, in Aufgabe 3 des Exit-Tickets und in der Klausuraufgabe. Auf dem Lernblatt steht G1 als Bonus. G2 ist dort gestrichen, dafür steht P1 (Abnahme im 5. Jahr) zur Rechnung aus Level 1.'},{stufe:4,was:'Level 1: Erkundung „Ben gegen Sara“ als Bonus ans Ende des Levels verschoben. Fester Betrag gegen festen Prozentsatz bleibt Pflicht in „Rechnen für das Prüflabor“ (Abnahme im 5. Jahr), in Leons Rechnung und in der Laborkarte.'}],
   key:'sim-prozentfaktor-12nf-45-v1', code:'LEHRKRAFT',
   board:{wer:'Das Prüfteam im Prüflabor Nordfeld (eure Klasse): Wir rechnen für Sara den Wert der Prüfmaschine nach.',
          ziel:'Eine Laborkarte für den Laborplatz: Prozent in Faktor umrechnen, Wert nach Jahren ausrechnen, Prozentsatz zurückrechnen und eine Kontrollfrage zu Bens Rechnung.',
          wie:'Prozent in Faktor umrechnen → Wert nach Jahren ausrechnen → Prozentsatz zurückrechnen → Bens Rechnung überprüfen → Laborkarte schreiben.'},
-  karte:{vorlage:'labor',symbole:{0:'💬',1:'🔁',2:'↩️',3:'🤝',4:'🧾',5:'🎯'}},
+  karte:{vorlage:'labor',symbole:{0:'💬',1:'🔁',2:'↩️',3:'🤝',4:'🧾',5:'🏋️',6:'🎯'}},
   ziele:[{t:'eine Prozentangabe in die Zahl zum Malnehmen umrechnen und damit den Wert nach mehreren Jahren berechnen.',level:[1,3]},
          {t:'erklären, warum ein fester Prozentsatz jedes Jahr weniger Euro bedeutet, und eine Rechnung mit festem Betrag beurteilen.',level:[1,4]},
          {t:'aus einem Anfangswert und einem Endwert den Prozentsatz pro Jahr zurückrechnen.',level:[2,4]}],
@@ -2478,7 +2549,7 @@ function PF_DOC(){return `<div class="doc"><div class="stamp">LK-5</div><h4>Labo
 <dt>Prozent → Faktor</dt><dd>Abnahme um 12 %: ${K('q=1-0{,}12=0{,}88')}. Zunahme um 4 %: ${K('q=1+0{,}04=1{,}04')}.</dd>
 <dt>Modellgleichung</dt><dd>${K('W(t)=20\\,000\\,€\\cdot 0{,}88^t')}, t = Jahre seit dem Kauf</dd>
 <dt>Wert nach 5 Jahren</dt><dd>${K('W(5)\\approx 10\\,554{,}64')} € (Ben mit festem Betrag: 8 000 €)</dd>
-<dt>Zurückrechnen</dt><dd>${K('q=\\left(\\frac{N_{\\mathrm{Ende}}}{N_{\\mathrm{Start}}}\\right)^{1/n}')}, Oszilloskop: ${K('q=0{,}512^{1/3}=0{,}8')}, also 20 % pro Jahr</dd>
+<dt>Zurückrechnen</dt><dd>${K('q=\\left(\\frac{N_{\\mathrm{Ende}}}{N_{\\mathrm{Start}}}\\right)^{1/n}')}, Netzgerät: ${K('q=0{,}729^{1/3}=0{,}9')}, also 10 % pro Jahr</dd>
 <dt>Kontrollfrage</dt><dd>Warum gehen bei 12 % pro Jahr jedes Jahr weniger Euro verloren? Weil die 12 % jedes Jahr vom aktuellen Wert gelten, und der wird kleiner. Ein fester Betrag pro Jahr wäre linear.</dd>
 <dt>Erstellt von</dt><dd>${nm()} · Prüflabor Nordfeld · ${new Date().toLocaleDateString('de-DE')}</dd></dl></div>`}
 
@@ -2500,6 +2571,61 @@ const AUFWAERMEN=[
    {t:'Konstanz, weil q kleiner als 1 ist',fb:'Konstanz gibt es nur bei q = 1.'},
    {t:'Wachstum, weil t im Exponenten steht',fb:'Entscheidend ist, ob q größer oder kleiner als 1 ist.'}]}
 ];
+
+/* ---------- Trainingsraum: Zufallsaufgaben je Verfahren (Generatoren, geprüft in test_sim.js) ---------- */
+const TR_R2=x=>Math.round(x*100)/100;
+// Fallen nur behalten, wenn sie sich deutlich vom Ergebnis unterscheiden
+const TR_F=(ans,tol,L)=>L.filter(t=>Number.isFinite(t[0])&&Math.abs(t[0]-ans)>tol*3);
+const TR_AB=[['Eine Prüfmaschine','ihres'],['Ein Oszilloskop','seines'],['Eine Wärmebildkamera','ihres'],['Ein Netzgerät','seines'],['Eine Messbrücke','ihres']];
+const TR_VERFAHREN=[
+ {id:'faktor',name:'Prozent in Faktor',gen:()=>{
+   const pa=ZZ(2,35),pz=ZZ(2,35,[pa]),qa=TR_R2(1-pa/100),qz=TR_R2(1+pz/100),
+     wa=ZW(['Der Wert eines Geräts','Die Helligkeit einer Lampe','Die Kapazität eines Akkus']),wz=ZW(['Der Stromverbrauch','Die Zahl der Prüfaufträge','Der Preis für Ersatzteile']);
+   return {type:'calc',text:`${wa} sinkt um ${pa} % pro Jahr. ${wz} steigt um ${pz} % pro Jahr. ${OP('Bestimme')} für beide den ${T('prozentfaktor')} q.`,rows:[
+     {pre:'Abnahme um '+pa+' %: '+K('q='),ans:qa,tol:.0005,u:'',traps:TR_F(qa,.0005,[[pa/100,`${PF_E(pa/100)} ist der Anteil, der weggeht. Übrig bleiben 1 − ${PF_E(pa/100)}.`],[1+pa/100,'Das gehört zu einer Zunahme. Bei einer Abnahme rechnest du 1 minus den Anteil.'],[100-pa,`${100-pa} % bleiben übrig. Als Faktor schreibst du ${PF_E(qa)}.`]])},
+     {pre:'Zunahme um '+pz+' %: '+K('q='),ans:qz,tol:.0005,u:'',traps:TR_F(qz,.0005,[[pz/100,`${PF_E(pz/100)} ist nur der Zuwachs. Der alte Wert bleibt erhalten: 1 + ${PF_E(pz/100)}.`],[1-pz/100,'Das gehört zu einer Abnahme.'],[1+pz/10,`${pz} % sind ${PF_E(pz/100)}, nicht ${PF_E(pz/10)}.`]])}]}}},
+ {id:'wert',name:'Wert berechnen',gen:()=>{
+   const [g,s]=ZW(TR_AB),N0=ZW([2000,4000,5000,8000,12000,15000,20000]),p=ZW([5,8,10,12,15,20,25]),t=ZZ(3,8),q=TR_R2(1-p/100),W=x=>N0*Math.pow(q,x),ans=TR_R2(W(t));
+   return {type:'calc',text:`${g} kostet neu ${PF_E(N0,0)} € und verliert ${p} % ${s} Werts pro Jahr. ${OP('Berechne')} zuerst den Faktor q. ${OP('Berechne')} dann den Wert nach ${t} Jahren. Runde auf zwei Nachkommastellen.`,rows:[
+     {pre:K('q='),ans:q,tol:.0005,u:'',traps:TR_F(q,.0005,[[p/100,'Das ist der Anteil, der weggeht. Malnehmen musst du mit dem Rest.'],[1+p/100,'Das wäre eine Zunahme.']])},
+     {pre:`Wert nach ${t} Jahren:`,ans,tol:.02,u:'€',traps:TR_F(ans,.02,[[N0-t*N0*p/100,'Das ist mit festem Betrag gerechnet. Die Prozente gelten jedes Jahr vom aktuellen Wert.'],[N0*q*t,`Die ${t} gehört in die Hochzahl, nicht als Faktor.`],[TR_R2(W(t-1)),`Das ist der Wert nach ${t-1} Jahren. Prüfe die Hochzahl.`],[TR_R2(W(t+1)),`Das ist der Wert nach ${t+1} Jahren. Prüfe die Hochzahl.`],[N0*Math.pow(p/100,t),'Du hast mit dem Anteil gerechnet, der weggeht.']])}]}}},
+ {id:'abnahme',name:'Abnahme in einem Jahr',gen:()=>{
+   const [g,s]=ZW(TR_AB),N0=ZW([5000,8000,10000,20000]),p=ZW([10,12,15,20]),k=ZZ(3,6),q=1-p/100,W=x=>TR_R2(N0*Math.pow(q,x)),ans=TR_R2(W(k-1)-W(k));
+   return {type:'calc',text:`${g} kostet neu ${PF_E(N0,0)} € und verliert ${p} % ${s} Werts pro Jahr. ${OP('Berechne')} den Wert nach ${k-1} und nach ${k} Jahren. ${OP('Berechne')} dann, wie viel Euro im ${k}. Jahr verloren gehen. Runde auf zwei Nachkommastellen.`,rows:[
+     {pre:`Wert nach ${k-1} Jahren:`,ans:W(k-1),tol:.02,u:'€',traps:TR_F(W(k-1),.02,[[W(k),`Das ist der Wert nach ${k} Jahren.`],[N0-(k-1)*N0*p/100,'Das ist mit festem Betrag gerechnet.']])},
+     {pre:`Wert nach ${k} Jahren:`,ans:W(k),tol:.02,u:'€',traps:TR_F(W(k),.02,[[W(k-1),`Das ist der Wert nach ${k-1} Jahren.`],[N0-k*N0*p/100,'Das ist mit festem Betrag gerechnet.']])},
+     {pre:`Verlust im ${k}. Jahr:`,ans,tol:.03,u:'€',traps:TR_F(ans,.03,[[N0*p/100,'Das ist der Verlust im 1. Jahr. Später gelten die Prozente von einem kleineren Wert.'],[TR_R2(W(k)-W(k+1)),`Das sind ${p} % vom Wert nach ${k} Jahren, also der Verlust im ${k+1}. Jahr.`],[N0-W(k),`Das ist der Verlust in allen ${k} Jahren zusammen.`]])}]}}},
+ {id:'zurueck',name:'Faktor zurückrechnen',gen:()=>{
+   const [g,s]=ZW(TR_AB),N0=ZW([4000,5000,8000,10000,20000]),q=ZW([.7,.75,.8,.85,.9,.95]),n=ZZ(2,4),NE=TR_R2(N0*Math.pow(q,n)),qu=NE/N0,pr=TR_R2((1-q)*100);
+   return {type:'calc',text:`${g} kostete neu ${PF_E(N0,0)} €. Nach ${n} Jahren ist es noch ${PF_E(NE)} € wert. Der Prozentsatz pro Jahr bleibt gleich. ${OP('Berechne')} zuerst den Quotienten aus Endwert und Anfangswert. ${OP('Berechne')} dann den Faktor q pro Jahr. ${OP('Gib')} zuletzt die Abnahme pro Jahr in Prozent an. Runde den Quotienten auf vier Nachkommastellen.`.replace(/Eine (\S+) kostete neu ([^.]*)\. Nach (\d) Jahren ist es/,'Eine $1 kostete neu $2. Nach $3 Jahren ist sie'),rows:[
+     {pre:'Quotient:',ans:TR_R2(qu*10000)/10000,tol:.0005,u:'',traps:TR_F(qu,.0005,[[N0/NE,'Umgekehrt geteilt: Endwert durch Anfangswert.'],[1-qu,'Das ist der Anteil, der insgesamt verloren ging.']])},
+     {pre:K('q='),ans:q,tol:.005,u:'',traps:TR_F(q,.005,[[qu/n,`Du hast durch ${n} geteilt. Gesucht ist die ${n===2?'Quadratwurzel':n+'-te Wurzel'}.`],[Math.pow(qu,n),`Du hast ${n} als Hochzahl genommen. Richtig ist die Hochzahl 1/${n}.`],[qu,`Das ist der Faktor für alle ${n} Jahre zusammen.`]])},
+     {pre:'Abnahme pro Jahr:',ans:pr,tol:.1,u:'%',traps:TR_F(pr,.1,[[(1-qu)*100/n,`Das ist der Gesamtverlust geteilt durch ${n}. Das ist zu wenig, weil die Prozente in späteren Jahren vom kleineren Wert gelten.`],[q*100,`${PF_E(q*100,0)} % bleiben übrig. Gesucht ist die Abnahme.`]])}]}}},
+ {id:'linear',name:'Linear oder exponentiell',gen:()=>{
+   const art=ZZ(0,3),[g,s]=ZW(TR_AB),N0=ZW([1000,2000,5000,10000]),p=ZW([10,20,25]),d=N0*p/100,q=1-p/100;
+   if(art<2){const O=[['linear, weil jedes Jahr derselbe Betrag wegfällt','Ein fester Betrag pro Jahr bedeutet linear.'],['exponentiell, weil jedes Jahr derselbe Prozentsatz vom aktuellen Wert wegfällt','Ein fester Prozentsatz bedeutet einen festen Faktor, also exponentiell.'],['linear, weil der Prozentsatz jedes Jahr gleich bleibt und der Wert regelmäßig sinkt','Ein gleicher Prozentsatz vom aktuellen Wert gibt jedes Jahr weniger Euro. Das ist nicht linear.'],['exponentiell, weil der Wert jedes Jahr sinkt und immer kleiner wird','Auch ein linearer Wert kann sinken. Entscheidend ist, ob Betrag oder Prozentsatz gleich bleibt.']];
+     return {type:'mcq',q:`${g} kostet neu ${PF_E(N0,0)} € und verliert jedes Jahr ${art?p+' % '+s+' aktuellen Werts':PF_E(d,0)+' €'}. ${OP('Entscheide')}, welches Modell passt.`,o:O.map((x,i)=>i===art?{t:x[0],ok:1,fb:'Richtig. '+x[1]}:{t:x[0],fb:i<2?(art?'Hier fällt ein Prozentsatz weg, kein fester Betrag.':'Hier fällt ein fester Betrag weg, kein Prozentsatz.'):x[1]})}}
+   const ex=art===3,v=[0,1,2,3].map(t=>ex?N0*Math.pow(q,t):N0-d*t),tb=`<table class="tb"><tr><th>t in Jahren</th>${v.map((x,t)=>`<th>${t}</th>`).join('')}</tr><tr><td>Wert in €</td>${v.map(x=>`<td class="n">${PF_E(x,x%1?2:0)}</td>`).join('')}</tr></table>`;
+   const O=[['linear, weil die Differenzen benachbarter Werte gleich sind','Gleiche Differenzen bedeuten linear.'],['exponentiell, weil die Quotienten benachbarter Werte gleich sind','Gleiche Quotienten bedeuten einen festen Faktor, also exponentiell.'],['linear, weil der erste Schritt bei beiden Modellen gleich ist','Der erste Schritt reicht nicht. Prüfe alle Differenzen und Quotienten.'],['exponentiell, weil die Werte von Jahr zu Jahr kleiner werden','Auch lineare Werte können kleiner werden.']];
+   return {type:'mcq',q:`Die Tabelle zeigt den Wert eines Geräts. ${OP('Entscheide')}, welches Modell passt.`,text:tb,o:O.map((x,i)=>i===art-2?{t:x[0],ok:1,fb:'Richtig. '+x[1]}:{t:x[0],fb:i<2?(ex?'Rechne die Differenzen nach: Sie werden kleiner. Die Quotienten sind gleich.':'Rechne die Quotienten nach: Sie sind nicht gleich. Die Differenzen sind gleich.'):x[1]})}}},
+ {id:'zerfall',name:'Wachstum oder Zerfall (Etappe 3)',gen:()=>{
+   const q=ZW([.6,.75,.8,.92,.95,1.03,1.05,1.12,1.2,1.5]),a=ZW([50,120,300,800,2500]),w=q>1?0:1;
+   const O=[['Wachstum, weil q größer als 1 ist'],['Zerfall, weil q zwischen 0 und 1 liegt'],['Wachstum, weil der Startwert größer als 1 ist'],['Zerfall, weil t in der Hochzahl steht']];
+   return {type:'mcq',q:`Beschreibt ${K('N(t)='+a+'\\cdot '+String(q).replace('.','{,}')+'^t')} Wachstum oder Zerfall?`,o:O.map((x,i)=>i===w?{t:x[0],ok:1,fb:'Richtig. Nur der Faktor q entscheidet.'}:{t:x[0],fb:i<2?`Schau auf q = ${PF_E(q,2)}. Liegt q über 1 oder zwischen 0 und 1?`:i===2?'Der Startwert sagt nichts über Wachstum oder Zerfall.':'t steht immer in der Hochzahl, auch beim Wachstum.'})}}}
+];
+
+/* ---------- Exit-Ticket: am Anfang des Übens (Do 6), ohne Hilfen, Antworten ins Heft ---------- */
+const EXIT={frage:'Wie machst du aus „8 % weniger pro Jahr“ den Faktor q, und warum steht t in der Hochzahl?',minuten:7,aufgaben:[
+ {kurz:'Faktor und Modell',ueben:'Aufgabe a und b',training:'Wert berechnen',
+  text:`Ein Laserdrucker kostet neu 1 500 € und verliert 18 % seines Werts pro Jahr. ${OP('Gib')} den Faktor q und die Modellgleichung an. ${OP('Berechne')} dann den Wert nach 4 Jahren. Runde auf zwei Nachkommastellen.`,
+  loesung:`${K('q=1-0{,}18=0{,}82')}. ${K('W(t)=1500\\cdot 0{,}82^t')} mit t in Jahren seit dem Kauf. ${K('W(4)=1500\\cdot 0{,}82^4\\approx 678{,}18')} €.`},
+ {kurz:'Faktor zurückrechnen',ueben:'Aufgabe e',training:'Faktor zurückrechnen',
+  text:`Ein Messgerät kostete neu 12 000 €. Nach 2 Jahren ist es noch 9 720 € wert. ${OP('Bestimme')} den Faktor q pro Jahr mit Rechnung. ${OP('Gib')} dann die Abnahme in Prozent pro Jahr an.`,
+  loesung:`${K('\\frac{9720}{12\\,000}=0{,}81')}, ${K('q=0{,}81^{1/2}=0{,}9')}. Die Abnahme beträgt 10 % pro Jahr.`},
+ {kurz:'Aussage beurteilen',ueben:'Aufgabe c und d',training:'Abnahme in einem Jahr',
+  text:`Tom sagt: „Bei 10 % Wertverlust pro Jahr sind nach 3 Jahren 30 % des Werts weg.“ ${OP('Beurteile')} Toms Aussage mit einer Rechnung. ${OP('Begründe')} in einem Satz.`,
+  loesung:`${K('0{,}9^3=0{,}729')}, also sind nach 3 Jahren 27,1 % weg, nicht 30 %. Die 10 % gelten jedes Jahr vom aktuellen Wert, und der wird kleiner.`}
+]};
 
 /* ---------- Etappen ---------- */
 const H1='Stunde 1 · 45 min';
@@ -2535,7 +2661,7 @@ const LEVELS=[
   luecke:{zeile:2,o:[{t:K('W(t)=1000\\cdot 0{,}9^t'),ok:1,fb:'Richtig: Startwert mal Faktor hoch Anzahl der Jahre.'},{t:K('W(t)=1000\\cdot 0{,}9\\cdot t'),fb:'Die Zeit gehört in den Exponenten. Sonst wäre W(0) = 0 €.'},{t:K('W(t)=1000-100\\cdot t'),fb:'Das ist ein fester Betrag pro Jahr, also linear wie bei Ben.'},{t:K('W(t)=1000\\cdot 0{,}1^t'),fb:'0,1 ist der Anteil, der weggeht. Malnehmen musst du mit dem Rest 0,9.'}]},
   okfb:'So stellst du aus einem Text die Modellgleichung auf.',
   hints:['Zeile 1 und 2 liefern Faktor und Startwert.','Die Zeit t steht in der Hochzahl.','Startwert 1 000 mal 0,9 hoch t.']},
- {type:'calc',title:'Rechnen für das Prüflabor',text:`Die Prüfmaschine verliert 12 % ihres Werts pro Jahr. Der Stromverbrauch des Labors steigt um 4 % pro Jahr. ${OP('Berechne')} zuerst beide ${T('prozentfaktor','Prozentfaktoren')}. ${OP('Berechne')} dann mit ${K('W(t)=20\\,000\\cdot 0{,}88^t')} den Wert nach 5 Jahren. ${OP('Berechne')} zuletzt die Abnahme im 5. Jahr. Runde auf zwei Nachkommastellen.`,
+ {type:'calc',blatt:'P1',title:'Rechnen für das Prüflabor',text:`Die Prüfmaschine verliert 12 % ihres Werts pro Jahr. Der Stromverbrauch des Labors steigt um 4 % pro Jahr. ${OP('Berechne')} zuerst beide ${T('prozentfaktor','Prozentfaktoren')}. ${OP('Berechne')} dann mit ${K('W(t)=20\\,000\\cdot 0{,}88^t')} den Wert nach 5 Jahren. ${OP('Berechne')} zuletzt die Abnahme im 5. Jahr. Runde auf zwei Nachkommastellen.`,
   wb:{w:['prozentfaktor','bestand','modell'],s:['Bei einer Abnahme um … % bleiben … % übrig.','Die Abnahme im 5. Jahr ist der Wert nach 4 Jahren minus …']},
   rows:[{pre:'Prüfmaschine: '+K('q='),ans:.88,tol:.0005,u:'',traps:[[.12,'0,12 ist der Anteil, der weggeht. Übrig bleiben 1 − 0,12.'],[1.12,'1,12 gehört zu einer Zunahme. Bei Abnahme rechnest du 1 − 0,12.'],[88,'88 % sind richtig gedacht, als Faktor schreibst du 0,88.']]},
         {pre:'Stromverbrauch: '+K('q='),ans:1.04,tol:.0005,u:'',traps:[[.04,'0,04 ist nur der Zuwachs. Der alte Wert bleibt erhalten: 1 + 0,04.'],[.96,'0,96 gehört zu einer Abnahme um 4 %.'],[1.4,'4 % = 0,04, also 1 + 0,04 und nicht 1 + 0,4.']]},
@@ -2561,14 +2687,14 @@ const LEVELS=[
  ichkann:['Ich kann aus einem Anfangswert und einem Endwert nach mehreren gleichen Jahren die Zahl zum Malnehmen pro Jahr berechnen.','Ich kann aus dieser Zahl ablesen, um wie viel Prozent ein Wert pro Jahr sinkt.'],
  ik:[3,0],
  steps:[
- {type:'info',html:()=>person(`<p>Jetzt rechnen wir rückwärts. Ein gebrauchtes Oszilloskop kostete neu 8 000 €, nach 3 Jahren ist es noch 4 096 € wert. Der Quotient aus End- und Anfangswert ist ${K('q^3')}. Die ${T('wurzel')} macht das dreifache Malnehmen rückgängig.</p>`)+
+ {type:'info',html:()=>person(`<p>Jetzt rechnen wir rückwärts. Ein Netzgerät kostete neu 5 000 €, nach 3 Jahren ist es noch 3 645 € wert. Der Quotient aus End- und Anfangswert ist ${K('q^3')}. Die ${T('wurzel')} macht das dreifache Malnehmen rückgängig.</p>`)+
    `<div class="merke"><b>Merke: Zurückrechnen</b>${PF_FORM3()}n ist die Anzahl der gleichen Zeitschritte zwischen Start und Ende. Rechner: Taste xʸ mit dem Exponenten ${K('1/n')}. Aus dem Faktor folgt der Prozentsatz: Abnahme ${K('(1-q)\\cdot 100\\,\\%')}, Zunahme ${K('(q-1)\\cdot 100\\,\\%')}. Den Gesamtverlust darfst du nicht einfach durch n teilen.</div>`},
  {type:'beispiel',title:'So rechnet Sara zurück',wer:'Sara Kühn (Prüftechnikerin)',text:'Ein Netzgerät kostete neu 5 000 €. Nach 3 Jahren ist es noch 3 645 € wert.',
   zeilen:['Quotient: '+K('\\dfrac{3645}{5000}=0{,}729'),'Das ist '+K('q^3')+', denn es sind 3 gleiche Jahre.',K('q=0{,}729^{1/3}=')+' ___','Abnahme pro Jahr: '+K('(1-0{,}9)\\cdot 100\\,\\%=10\\,\\%')],
   luecke:{zeile:2,o:[{t:K('0{,}9'),ok:1,fb:'Richtig: 0,9 · 0,9 · 0,9 = 0,729.'},{t:K('0{,}243'),fb:'Du hast durch 3 geteilt. Gesucht ist die dritte Wurzel.'},{t:K('0{,}387'),fb:'Du hast hoch 3 gerechnet. Der Exponent ist 1/3.'},{t:K('0{,}1'),fb:'0,1 ist der Anteil, der pro Jahr verloren geht, nicht der Faktor.'}]},
   okfb:'So rechnest du aus zwei Werten den Faktor pro Jahr zurück.',
   hints:['Zeile 2 sagt: 0,729 ist q · q · q.','Die dritte Wurzel macht das dreifache Malnehmen rückgängig.','Probiere: 0,9 · 0,9 · 0,9 = ?']},
- {type:'calc',title:'Das Oszilloskop',text:`Das Oszilloskop kostete neu 8 000 €. Nach 3 Jahren ist es noch 4 096 € wert. ${OP('Berechne')} zuerst den Quotienten. ${OP('Berechne')} dann den Faktor q pro Jahr. ${OP('Berechne')} zuletzt die Abnahme in Prozent pro Jahr.`,
+ {type:'calc',bonus:1,verschoben:1,title:'Das Oszilloskop',text:`Das Oszilloskop kostete neu 8 000 €. Nach 3 Jahren ist es noch 4 096 € wert. ${OP('Berechne')} zuerst den Quotienten. ${OP('Berechne')} dann den Faktor q pro Jahr. ${OP('Berechne')} zuletzt die Abnahme in Prozent pro Jahr.`,
   wb:{w:['wurzel','prozentfaktor'],s:['Ich teile den Endwert durch …','Aus dem Faktor 0,… folgt eine Abnahme um … %.']},
   rows:[{pre:'Quotient '+K('\\dfrac{4096}{8000}='),ans:.512,tol:.0005,u:'',traps:[[1.953125,'Umgekehrt geteilt: Endwert durch Anfangswert.'],[.488,'Das ist der Anteil, der verloren ging.'],[3904,'Das ist die Differenz in Euro. Gesucht ist der Quotient.']]},
         {pre:K('q='),ans:.8,tol:.005,u:'',traps:[[.1707,'Du hast durch 3 geteilt. Gesucht ist die dritte Wurzel.'],[.1342,'Du hast hoch 3 gerechnet. Der Exponent ist 1/3.']]},
@@ -2618,9 +2744,9 @@ const LEVELS=[
 /* ===== 4 Gegner ===== */
 {title:'Gegner: Die Laborleitung',tag:'Aufgabenblock 1',sub:'Rechnungen prüfen, Leuchten vergleichen, Laborkarte',badge:'🧾 Laborleitung überzeugt',hour:H1,short:'Laborleitung',rankUp:'Prüfassistent',
  boss:{name:'Herr Okafor',role:'Laborleitung: „Ich unterschreibe nur, was nachgerechnet ist.“',ava:'👨‍🏫',bar:'Zweifel',win:'Herr Okafor ist überzeugt und unterschreibt die Laborkarte!'},steps:[
- {type:'info',html:()=>person(`<p>Ich habe eine Rechnung aus der Werkstatt und eine Frage zu unseren Prüfleuchten. Drei Aufgaben, die letzte ist eure Laborkarte. Überzeugt mich!</p>`,PF_BOSS)+
+ {type:'info',html:()=>person(`<p>Pflicht ist eure Laborkarte. Wer danach noch Zeit hat, prüft eine Rechnung aus der Werkstatt und vergleicht unsere Prüfleuchten. Überzeugt mich!</p>`,PF_BOSS)+
    `<div class="merke spiel"><b>So funktioniert ein Gegner:</b> Jede gelöste Aufgabe senkt den Zweifel. Du wählst selbst, womit du anfängst. Beim ersten Versuch gibt es bis zu 15 ⭐ pro Aufgabe, nach Fehlern weniger. Hilfen sind immer frei und kosten keine Sterne, auch der 🔁 Rückblick auf die passende Level-Aufgabe. Im Shop gibt es für deine Sterne Quiz-Joker (50:50 für 10 ⭐, +15 s für 5 ⭐) und Knobel-Aufgaben (15 ⭐).</div>`},
- {type:'fehlersuche',blatt:'G1',title:'Leons Rechnung zur Messbrücke',wer:'Leon',text:`Eine Messbrücke kostet neu 6 000 € und verliert 15 % ihres Werts pro Jahr. Unter 3 000 € wird sie ausgemustert, also nicht mehr benutzt. Leon rechnet so. ${OP('Beurteile')} Leons Rechnung und seinen Schluss: Tippe die erste falsche Zeile an.`,
+ {type:'fehlersuche',bonus:1,verschoben:1,title:'Leons Rechnung zur Messbrücke',wer:'Leon',text:`Eine Messbrücke kostet neu 6 000 € und verliert 15 % ihres Werts pro Jahr. Unter 3 000 € wird sie ausgemustert, also nicht mehr benutzt. Leon rechnet so. ${OP('Beurteile')} Leons Rechnung und seinen Schluss: Tippe die erste falsche Zeile an.`,
   zeilen:['15 % von 6 000 € sind 900 €.','Nach 4 Jahren: '+K('6000\\,€-4\\cdot 900\\,€=2400\\,€'),K('2400\\,€<3000\\,€')+', also muss die Messbrücke nach 4 Jahren ausgemustert werden.'],
   falsch:1,warum:`Leon zieht jedes Jahr denselben Betrag ab. Das ist linear gerechnet. Die 15 % gelten aber jedes Jahr vom aktuellen Wert. Richtig: ${K('6000\\,€\\cdot 0{,}85^4\\approx 3132{,}04\\,€')}. Das liegt über 3 000 €, die Messbrücke bleibt also noch im Einsatz. Auch der Schluss in Zeile 3 ist deshalb falsch.`,
   fb:{0:'Das stimmt: 0,15 · 6 000 € = 900 €. So viel geht aber nur im ersten Jahr verloren.',2:'Diese Zeile folgt aus Zeile 2. Der Fehler liegt davor.'},
@@ -2631,7 +2757,7 @@ const LEVELS=[
    {t:K('6000-4\\cdot 765=2940')+' €, sie wird ausgemustert.',fb:'Auch 765 € pro Jahr wäre ein fester Betrag. Rechne mit dem Faktor 0,85.'}]},
   einfach:{text:`Die Messbrücke kostet neu 6 000 € und verliert 15 % pro Jahr. Unter 3 000 € wird sie ausgemustert. ${OP('Beurteile')} Leons Rechnung: Tippe die erste falsche Zeile an. Danach wählst du die richtige Rechnung.`},
   hints:['Prüfe jede Zeile: Gilt der Betrag von 900 € in jedem Jahr?','Die 15 % gelten jedes Jahr vom aktuellen Wert. Der wird kleiner.','Rechne 6 000 · 0,85⁴ und vergleiche mit 3 000 €.'],recap:[1,2]},
- {type:'calc',blatt:'G2',title:'Zwei Prüfleuchten',text:`Okafor: „Die LED-Prüfleuchte hatte beim Einbau 2 000 lm, nach 2 Jahren noch 1 620 lm. Die Halogen-Prüfleuchte startet mit 2 400 lm und verliert 15 % pro Jahr.“ ${OP('Bestimme')} zuerst den Faktor q der LED pro Jahr. ${OP('Berechne')} dann die Helligkeit beider Leuchten nach 10 Jahren. Runde auf zwei Nachkommastellen. ${OP('Vergleiche')} zum Schluss beide Werte und gib den Unterschied in lm an.`,
+ {type:'calc',bonus:1,verschoben:1,title:'Zwei Prüfleuchten',text:`Okafor: „Die LED-Prüfleuchte hatte beim Einbau 2 000 lm, nach 2 Jahren noch 1 620 lm. Die Halogen-Prüfleuchte startet mit 2 400 lm und verliert 15 % pro Jahr.“ ${OP('Bestimme')} zuerst den Faktor q der LED pro Jahr. ${OP('Berechne')} dann die Helligkeit beider Leuchten nach 10 Jahren. Runde auf zwei Nachkommastellen. ${OP('Vergleiche')} zum Schluss beide Werte und gib den Unterschied in lm an.`,
   data:()=>`<p>lm heißt Lumen, ein Maß für die Helligkeit.<br>LED: 2 000 lm beim Einbau, 1 620 lm nach 2 Jahren<br>Halogen: 2 400 lm beim Einbau, −15 % pro Jahr</p>`,
   rows:[{pre:'LED: '+K('q='),ans:.9,tol:.005,u:'',traps:[[.81,'0,81 ist der Faktor für 2 Jahre. Pro Jahr brauchst du die Quadratwurzel.'],[.405,'Du hast durch 2 geteilt. Gesucht ist die Quadratwurzel.'],[.19,'Das ist der Anteil, der in 2 Jahren verloren ging.']]},
         {pre:'LED nach 10 Jahren:',ans:697.36,tol:.6,u:'lm',traps:[[243.15,'Du hast 0,81 als Faktor pro Jahr genommen. 0,81 gilt für 2 Jahre.'],[1180.98,'Das sind nur 5 Schritte. q = 0,9 gilt pro Jahr, also 10 Schritte.'],[0,'Mit festem Betrag gerechnet. Bei festem Faktor wird der Wert nie null.']]},
@@ -2660,14 +2786,15 @@ const LEVELS=[
   okfb:'Die Laborkarte ist fertig. Schreibt auf dem Lernblatt eure eigene Kontrollfrage dazu.',
   hints:['Die Zeit t steht im Exponenten.','Den Wert nach 5 Jahren hast du in Level 1 berechnet.','Die Prozente rechnet man immer vom Wert, den die Maschine gerade hat.'],recap:[1,2]}
 ]},
-/* ===== 5 Quiz ===== */
+/* ===== 5 Trainingsraum (freiwillig, zählt nicht zur Zeit) ===== */
+{title:'Trainingsraum',tag:'Training',sub:'Freiwillig: Aufgaben mit immer neuen Zahlen',badge:'🏋️ Trainiert',num:'🏋️',icon:'🏋️',hour:H1,short:'Training',training:1,steps:[
+ {type:'training',title:'Trainingsraum: Prozent und Modell',ziel:3,verfahren:TR_VERFAHREN}
+]},
+/* ===== 6 Quiz ===== */
 {title:'Abschlussquiz',tag:'Quiz',sub:'Fachbegriffe im Kahoot-Stil',badge:'🎯 Begriffs-Profi',num:'🎯',hour:H1,steps:[]}
 ];
 const QUIZ=[
- {q:'Der Prozentfaktor für 12 % Abnahme ist …',o:[{t:'0,88',ok:1},{t:'0,12'},{t:'1,12'},{t:'88'}],why:'1 − 0,12 = 0,88.'},
- {q:'Der Prozentfaktor für 5 % Zunahme ist …',o:[{t:'1,05',ok:1},{t:'0,05'},{t:'0,95'},{t:'1,5'}],why:'1 + 0,05 = 1,05.'},
  {q:'Bei festem Prozentsatz werden die Abnahmen in Euro …',o:[{t:'jedes Jahr kleiner',ok:1},{t:'jedes Jahr gleich'},{t:'jedes Jahr größer'},{t:'zufällig groß'}],why:'Die Prozente beziehen sich auf den kleiner werdenden aktuellen Bestand.'},
- {q:`In der Modellgleichung ${K('N(t)=N_0\\cdot q^t')} zählt t …`,o:[{t:'die Zeitschritte',ok:1},{t:'die Jahreszahl'},{t:'den Prozentsatz'},{t:'den Verlust'}],why:'t zählt die Zeitschritte seit dem Start, N₀ ist der Wert bei t = 0.'},
  {transfer:1,q:'Eine Stadt hat 50 000 Einwohner und wächst um 2 % pro Jahr. Nach 2 Jahren hat sie …',o:[{t:'52 020',ok:1},{t:'52 000'},{t:'51 000'},{t:'54 000'}],why:'50 000 · 1,02² = 52 020.'},
  {transfer:1,q:'Ein Akku hat nach 2 Jahren noch 81 % seiner Kapazität. Der Faktor pro Jahr ist …',o:[{t:'0,9',ok:1},{t:'0,81'},{t:'0,405'},{t:'0,19'}],why:'q² = 0,81, also q = 0,81^(1/2) = 0,9. Das ist die n-te Wurzel mit n = 2.'}
 ];
