@@ -2488,7 +2488,7 @@ const FA_TYPES=['calc','mcq','cloze','pick','place','seq','decide','sim','graph'
 // Zu dritt: C protokolliert (rechnet nicht selbst); die Rollen rotieren bei jedem neuen Level im Uhrzeigersinn.
 function TEAMROLLEN(){const D={A:{name:'Rechner',kurz:'rechnet',auftrag:'rechnet vor und sagt jeden Schritt laut',satz:'Ich rechne, weil …'},
   B:{name:'Prüfer und Erklärer',kurz:'prüft',auftrag:'prüft jeden Schritt und erklärt, warum er stimmt',satz:'Stimmt die Einheit?'},
-  C:{name:'Protokollant',kurz:'hält fest',auftrag:'hält Ergebnisse auf dem Lernblatt fest, formuliert Begründungen, gibt der Klasse Rückmeldung, rechnet nicht selbst',satz:'Wir halten fest: …'}},X=CONFIG.teamrollen||{};
+  C:{name:'Protokollant',kurz:'hält fest',auftrag:'hält Ergebnisse fest, formuliert Begründungen, gibt der Klasse Rückmeldung, rechnet nicht selbst',satz:'Wir halten fest: …'}},X=CONFIG.teamrollen||{};
   return {A:Object.assign({},D.A,X.A),B:Object.assign({},D.B,X.B),C:Object.assign({},D.C,X.C)}}
 const gruppe=()=>state.gruppe===3?3:2;
 // Bonus-Arten (AFB III, nie „mehr vom Gleichen“): art an bonus-Schritten
@@ -2726,7 +2726,9 @@ function rankIdx(){if(FREE())return Math.min(RANKS.length-1,LEVELS.filter((L,i)=
 
 /* ---------- Freie Reihenfolge (CONFIG.freeOrder + CONFIG.modules, Etappen mit mod:'A') ---------- */
 // Einstieg, Finale und Quiz bleiben gemeinsam. Dazwischen planen die Schüler die Reihenfolge der Module selbst (Schritt „plan“ im Einstieg).
-const PRAK=()=>CONFIG.modus==='praktikum';   // Praktikumsmodus (Skill laborpaket): Sicherheit, Versuch mit Rollen, kein Aufwärmen, Quiz und keine Präsentation
+const PRAK=()=>CONFIG.modus==='praktikum';
+const TAFEL=()=>CONFIG.lernblatt==='tafel'&&!PRAK();   // Lernblatt als Tafelbild (ws_kit k.tafel): keine Felder T1, Haltepunkt, Runde, Merkkasten auf dem Blatt
+const AUFBLATT=()=>TAFEL()?'':' auf dem Lernblatt';   // Praktikumsmodus (Skill laborpaket): Sicherheit, Versuch mit Rollen, kein Aufwärmen, Quiz und keine Präsentation
 function FREE(){return !!(CONFIG.freeOrder&&CONFIG.modules&&CONFIG.modules.length)}
 function modInfo(id){return (CONFIG.modules||[]).find(m=>m.id===id)||{id,name:id,needs:[]}}
 function modLevels(id){return LEVELS.map((L,i)=>L.mod===id?i:-1).filter(i=>i>=0)}
@@ -2770,7 +2772,7 @@ const praesCode=()=>String(1000+hashStr(CONFIG.key+'|praes')%9000);
 const praesMin=()=>{const P=CONFIG.praes||{};if(P.minuten)return P.minuten;const m=CONFIG.minuten||90;return m>=45?15:m>=30?10:5};   // CONFIG.praes.minuten setzt die Dauer fest
 const zuhoerListe=()=>[G('Rechne die Aufgabe von Person 1 am Rand des Lernblatts mit: ✓ gleich, ? anders.','Rechnen Sie die Aufgabe von Person 1 am Rand des Lernblatts mit: ✓ gleich, ? anders.'),
   G('Prüfe das Produkt von Person 2 mit der Checkliste: Daumen hoch oder runter.','Prüfen Sie das Produkt von Person 2 mit der Checkliste: Daumen hoch oder runter.'),
-  G('Notiere eine Rückfrage oder Ergänzung (eine Zeile auf dem Lernblatt).','Notieren Sie eine Rückfrage oder Ergänzung (eine Zeile auf dem Lernblatt).')];
+  G('Notiere eine Rückfrage oder Ergänzung (am Rand des Lernblatts).','Notieren Sie eine Rückfrage oder Ergänzung (am Rand des Lernblatts).')];
 // Präsentation mit zwei Personen: Person 1 klärt die fachliche Leitfrage (Merkkasten und neue Trainingsaufgabe), Person 2 die Leitfrage im Kontext (Handlungsprodukt).
 // CONFIG.praes = {minuten, gruppen, fach:'Leitfrage', kontext:'Leitfrage', produkt:'Name', sekunden:60, rechnungen:[{text,loesung}]} ist optional.
 const praesMerke=()=>LEVELS.flatMap(L=>L.steps.filter(S=>S.type==='cloze'&&S.merke));
@@ -2797,13 +2799,13 @@ function regelnHTML(){if(PRAK())return laborRegelnHTML();const R=RECHTE(),W=ster
   return `<div class="regeln"><ol>
    <li><b>${W} gibt es fürs Lernen:</b> richtig gelöst, auch nach einem Fehler oder einer Hilfe. Hilfen kosten keine ${W}.</li>
    <li><b>${G('Ihr arbeitet','Sie arbeiten')} im Team mit Rollen.</b> Die Leiste über jeder Aufgabe zeigt, wer rechnet, wer prüft und wer festhält.</li>
-   <li><b>Das Lernblatt liegt daneben.</b> ${hatBlatt?G('Der gelbe Hinweis „Lernblatt P1“ an einer Aufgabe zeigt euch das Feld für das Ergebnis.','Der gelbe Hinweis „Lernblatt P1“ an einer Aufgabe zeigt das Feld für das Ergebnis.')+' ':''}Am Ende werden zwei Personen ausgelost: Eine erklärt den Merkkasten mit einer neuen Rechnung, eine stellt das Handlungsprodukt vor (ca. ${praesMin()} min).</li>
+   <li><b>${TAFEL()?G('Das Lernblatt ist euer Tafelbild.','Das Lernblatt ist Ihr Tafelbild.'):'Das Lernblatt liegt daneben.'}</b> ${TAFEL()?G('Schreibt oben eure beiden Fragen aus dem Einstieg hinein. Füllt die Lücken, sobald ihr die Antwort in der App gefunden habt. ','Schreiben Sie oben Ihre beiden Fragen aus dem Einstieg hinein. Füllen Sie die Lücken, sobald Sie die Antwort in der App gefunden haben. '):''}${hatBlatt&&!TAFEL()?G('Der gelbe Hinweis „Lernblatt P1“ an einer Aufgabe zeigt euch das Feld für das Ergebnis.','Der gelbe Hinweis „Lernblatt P1“ an einer Aufgabe zeigt das Feld für das Ergebnis.')+' ':''}Am Ende werden zwei Personen ausgelost: ${TAFEL()?'Eine beantwortet die Frage des Fachs mit einer neuen Rechnung, eine beantwortet die Frage im Kontext mit dem Handlungsprodukt':'Eine erklärt den Merkkasten mit einer neuen Rechnung, eine stellt das Handlungsprodukt vor'} (ca. ${praesMin()} min).</li>
    <li><b>Alle ${W} der Klasse</b> füllen den Klassenbalken am Beamer. Bei <b>50 %</b>: ${R[0]}. Bei <b>75 %</b>: ${R[1]}. Bei <b>100 %</b>: ${R[2]}.</li></ol>
    <details class="given"><summary>Mehr zu den Regeln</summary><div class="gb"><ul>
     <li><b>Haltepunkt:</b> ${G('Ihr zeigt der Lehrkraft eure','Ihre Gruppe zeigt der Lehrkraft die')} ${W} und ${G('bekommt','erhält')} den Freigabecode. Danach ${G('helft ihr','helfen Sie')} einer anderen Gruppe: erklären und Rückfragen stellen, nicht das Ergebnis sagen.</li>
     <li><b>Mitarbeitsnote:</b> Wer hilft und wer sich helfen lässt, wird gleich gut bewertet. Wer nie mit anderen arbeitet, bekommt weniger. Die ${W} selbst zählen nicht für die Note.</li>
     <li><b>Rollen im Team:</b> ${['A','B','C'].map(r=>`${r}: ${TEAMROLLEN()[r].name} („${TEAMROLLEN()[r].satz}“)`).join(', ')}. Zu zweit wechseln A und B nach jeder Aufgabe, zu dritt rotieren die Rollen bei jedem neuen Level im Uhrzeigersinn.</li>
-    <li><b>Präsentation:</b> ${G('Alle müssen den Merkkasten und das Handlungsprodukt erklären können.','Alle müssen den Merkkasten und das Handlungsprodukt erklären können.')} Während der Präsentation sind alle Geräte zu, die anderen Gruppen haben einen Zuhör-Auftrag auf dem Lernblatt.</li></ul></div></details></div>`}
+    <li><b>Präsentation:</b> ${G('Alle müssen den Merkkasten und das Handlungsprodukt erklären können.','Alle müssen den Merkkasten und das Handlungsprodukt erklären können.')} Während der Präsentation sind alle Geräte zu, die anderen Gruppen haben einen Zuhör-Auftrag${AUFBLATT()}.</li></ul></div></details></div>`}
 function praesHTML(){const M=praesMerke().length;return `<div class="merke"><b>${G('🎤 ','')}Zum Schluss: Präsentation mit zwei Personen.</b><p>Die Lehrkraft lost zwei Personen aus verschiedenen Gruppen aus, erst wenn die Geräte zu sind.</p><ol><li><b>Person 1, die Frage des Fachs:</b> ${M?'erklärt den Merkkasten in zwei Sätzen':'erklärt die Regel der Etappe in zwei Sätzen'} und rechnet dann eine neue Aufgabe vom Beamer an der Tafel.</li><li><b>Person 2, die Frage der Geschichte:</b> stellt ${esc(praesProdukt())} vor, so wie es der Auftraggeber braucht.</li></ol><p>${G('Bereitet euch alle auf beide Rollen vor.','Bereiten Sie sich auf beide Rollen vor.')} Joker: Wer ausgelost ist, darf einmal eine andere Person um Hilfe bitten.</p></div>
   <div class="merke"><b>${G('👂 ','')}Alle anderen: Zuhör-Auftrag</b><ol>${zuhoerListe().map(t=>`<li>${t}</li>`).join('')}</ol><p>Auf der nächsten Seite steht „Geräte zu“. Das gilt bis zum Freigabecode nach der Präsentation (ca. ${praesMin()} min).</p></div>`}
 
@@ -3238,12 +3240,12 @@ function uebenFor(L){return (CONFIG.ueben||[]).filter(u=>u.level===L._o)}
 // automatisch (stehen immer auf dem Lernblatt): Partneraufgabe T1 …, Klassen-Prüfauftrag Runde n, Haltepunkt n
 function blattTag(S,L,si){if(!S)return '';const tag=h=>`<div class="blatttag">${G('📄 ','')}${h}</div>`;
   if(S.blatt)return tag(`Lernblatt <b>${S.blatt}</b>: ${S.type==='info'?'jetzt dort bearbeiten':S.type==='skizze'?'zuerst dort skizzieren':'Ergebnis dort festhalten'}`);
-  if(!L)return '';
+  if(!L||TAFEL())return '';
   if(L.partner&&S.type==='team'){const t=L.steps.slice(0,si+1).filter(x=>x.type==='team').length;return tag(`Lernblatt Partneraufgabe <b>T${t}</b>: gemeinsames Ergebnis festhalten`)}
   if(L.klasse&&S.kr!=null)return tag(`Lernblatt ${G('Klassen-Gegner','Klassen-Prüfauftrag')} <b>Runde ${S.kr+1}</b>: Antwort eintragen`);
   if(L.plenum&&S.type==='plenum')return tag(`Lernblatt <b>Haltepunkt ${S.hi+1}</b>: Antwort notieren`);
   return ''}
-function blattSec(L){return L&&L.blatt!=null?LEVELS.filter(x=>x.blatt!=null&&String(x.blatt)===String(L.blatt)):[]}
+function blattSec(L){return L&&L.blatt!=null&&!TAFEL()?LEVELS.filter(x=>x.blatt!=null&&String(x.blatt)===String(L.blatt)):[]}
 // Abschnitt-Hinweis: 'vor' am ersten Level mit Ich-kann-Ampel, 'nach' am letzten Level des Abschnitts
 function blattAbschnitt(L,phase){const A=blattSec(L),ik=A.filter(ikOn);if(!A.length)return '';const pre=`<div class="blatttag">${G('📄 ','')}Lernblatt Abschnitt <b>${L.blatt}</b>: `;
   if(phase==='vor')return ik[0]===L?pre+'Ich-kann-Ampel „vorher“ ankreuzen</div>':'';
@@ -4091,7 +4093,7 @@ const W={
       else{f.className='fb '+(bad?'bad':'info');f.innerHTML=bad?'❌ Ein Code stimmt nicht. Prüft: dieselbe Teamnummer? Dieselbe Gruppengröße (zu zweit oder zu dritt)? Jede Rolle genau einmal? Die richtige Rolle? (In den Codes gibt es kein 0, O, 1 oder I.)':'✏️ Es fehlt noch ein Code.';if(bad)shake(b)}}};
   const joint=()=>{const J=variant(S.gemeinsam);
     sJoint.innerHTML=`<div class="kicker">${G('🤝 ','')}Gemeinsam${J.title?' · '+J.title:''}</div>${J.text?`<p class="auftrag">${val(J.text)}</p>`:''}${J.pre?J.pre():''}${hilfenHTML(J)}
-     ${ctx.first?`<div class="hintbox first"><b>✏️ Erster Schritt:</b> ${ctx.first.html}</div>`:''}<p class="tip">${solo?'Nutze alle Rollenkarten.':`So arbeitet ihr: <b>A</b> rechnet vor („${TEAMROLLEN().A.satz}“), <b>B</b> prüft und erklärt („${TEAMROLLEN().B.satz}“), <b>${T.n===3?'C':'B'}</b> hält das Ergebnis auf dem Lernblatt fest („${TEAMROLLEN().C.satz}“). Alle geben das Ergebnis auf dem eigenen Gerät ein.`}</p>`;
+     ${ctx.first?`<div class="hintbox first"><b>✏️ Erster Schritt:</b> ${ctx.first.html}</div>`:''}<p class="tip">${solo?'Nutze alle Rollenkarten.':`So arbeitet ihr: <b>A</b> rechnet vor („${TEAMROLLEN().A.satz}“), <b>B</b> prüft und erklärt („${TEAMROLLEN().B.satz}“), <b>${T.n===3?'C':'B'}</b> hält das Ergebnis${AUFBLATT()} fest („${TEAMROLLEN().C.satz}“). Alle geben das Ergebnis auf dem eigenen Gerät ein.`}</p>`;
     const sub=document.createElement('div');sJoint.appendChild(sub);ctx.auto=null;
     W[J.type](sub,J,{card:sub,solved:()=>solved(),wrong:()=>{ctx.attempts++;tp.err=(tp.err||0)+1;save();updReveal();offerFehler()},setAuto:f=>{ctx.auto=f;ctx.reveal=J.noReveal?null:f}});
     jAuto=ctx.auto;ctx.auto=full;
@@ -4116,7 +4118,7 @@ const W={
     if(k<0){au=null;if(!ctx.solved)api.solved();return}
     const x=R[k],ri=all.indexOf(x),ex=!solo&&x.erklaert===me,cd=duellCode(L,S._ti,ri,T.nr),d=document.createElement('div');d.className='dround';box.appendChild(d);
     d.innerHTML=`<div class="kicker">Runde ${k+1} von ${R.length} · ${solo?'Allein: erklären und selbst prüfen':ex?'Du erklärst':`Du prüfst · Rolle ${x.erklaert} erklärt`}</div>
-     <div class="plenum"><div class="pk">${ex||solo?'Deine Erklär-Frage':'Die Erklär-Frage'}</div><div class="pq">${x.frage}</div></div>${!solo&&me==='C'&&!ex?`<p class="tip"><b>Rolle C · ${TEAMROLLEN().C.name}:</b> Du prüfst mit und hältst die beste Formulierung auf dem Lernblatt fest („${TEAMROLLEN().C.satz}“). Den Code kann B oder du nennen.</p>`:''}`;
+     <div class="plenum"><div class="pk">${ex||solo?'Deine Erklär-Frage':'Die Erklär-Frage'}</div><div class="pq">${x.frage}</div></div>${!solo&&me==='C'&&!ex?`<p class="tip"><b>Rolle C · ${TEAMROLLEN().C.name}:</b> Du prüfst mit und hältst die beste Formulierung${AUFBLATT()} fest („${TEAMROLLEN().C.satz}“). Den Code kann B oder du nennen.</p>`:''}`;
     if(ex){d.insertAdjacentHTML('beforeend',`${x.tipp?`<p class="tip">${x.tipp}</p>`:''}<p>Erkläre es in eigenen Worten. Dein Partner hat eine <b>Prüfkarte</b>, die nur er sieht. Passt deine Erklärung, nennt er dir den <b>Bestätigungscode</b>.</p>
        <div class="crow"><span>Bestätigungscode:</span><input class="cin" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Bestätigungscode"></div>`);
       const i=$('input',d),b=addCheckBtn(d,'Code prüfen ✔'),f=document.createElement('div');f.className='fb';d.appendChild(f);
@@ -4164,7 +4166,7 @@ const W={
   d.onclick=e=>{const k=e.target.closest('.chip');if(!k||ta.disabled)return;ta.value=(ta.value.trim()?ta.value.trim()+' ':'')+st[+k.dataset.i].replace(/ …,.*$| …$/,' ');ta.focus()};c.insertBefore(d,ta);
   const b=addCheckBtn(c,'Festhalten ✔');const fb=document.createElement('div');fb.className='fb';c.appendChild(fb);
   b.onclick=()=>{if(ctx.solved)return;const t=ta.value.trim();if(t.length<20){fb.className='fb info';fb.innerHTML='✏️ Schreib einen ganzen Satz (mindestens 20 Zeichen).';return}
-    state.sim.naechster=t;save();ta.disabled=true;b.disabled=true;fb.className='fb ok';fb.innerHTML='✅ Festgehalten. Dein nächster Schritt steht auch auf deinem Ausweis. Trag ihn auf dem Lernblatt ein.';solved(false,5)};
+    state.sim.naechster=t;save();ta.disabled=true;b.disabled=true;fb.className='fb ok';fb.innerHTML='✅ Festgehalten. Dein nächster Schritt steht auch auf deinem Ausweis.'+(TAFEL()?'':' Trag ihn auf dem Lernblatt ein.');solved(false,5)};
   ctx.auto=()=>{ta.value=offen.length?`Ich übe noch: ${plain(offen[0].t).replace(/^Ich kann\s*/i,'')}, indem ich die Aufgabe dazu wiederhole.`:'Ich übe noch die schwierigste Aufgabe, indem ich sie mit dem Üben-Blatt wiederhole.';b.click()};
  },
  // Fehlersuche in einer fremden Lösung (Paket E): fehlerhafte Zeile antippen, dann die Korrektur wählen
@@ -4293,6 +4295,7 @@ const CONFIG={
   certTitle:'Presseausweis',certSub:'Halbwertszeit · Koffein-Check',certButton:'Meinen Presseausweis zeigen',
   nextTime:'Gleich übst du das Gelernte in „Üben“. In Etappe 8 rechnest du aus, wann das Koffein unter einen bestimmten Wert fällt. ⏳',
   minuten:45,
+  lernblatt:'tafel',
   kuerzung:[{stufe:0,was:'Lernstation: Rechenaufgabe „Bens Rest um 16 Uhr“ gestrichen. Dasselbe Verfahren rechnen das Lösungsbeispiel, die Partneraufgabe mit Aylins Zahlen und der Trainingsraum'}],
   praes:{fach:KF_LEITFRAGE_FACH,kontext:KF_LEITFRAGE_KONTEXT,produkt:KF_PRODUKT_TITEL,sekunden:60},
   key:'sim-halbwertszeit-koffein-12nf-45-v1',code:'LEHRKRAFT',
@@ -4437,7 +4440,7 @@ const LEVELS=[
   pre:()=>`<details class="given"><summary>So könnte eure Frage lauten</summary><div class="gb">${KF_LEITFRAGE_KONTEXT}<br>Euer Produkt heißt: <b>Faktencheck</b>.</div></details>`}
 ]},
 /* ===== 1 Lernstation ===== */
-{title:'Lernstation: Die Halbwertszeit',blatt:'1',tag:'Lernstation',sub:'Koffein verfolgen und den Rest berechnen',badge:'⏳ Koffein-Detektiv',num:'⏳',hour:H1,short:'Halbwertszeit',
+{title:'Lernstation: Die Halbwertszeit',tag:'Lernstation',sub:'Koffein verfolgen und den Rest berechnen',badge:'⏳ Koffein-Detektiv',num:'⏳',hour:H1,short:'Halbwertszeit',
  ichkann:['Ich kann erklären, dass nach jeder gleichen Zeitspanne nur noch die Hälfte da ist und der Rest nie genau null wird.','Ich kann eine Formel für den Rest aufschreiben und damit den Rest zu jeder Uhrzeit ausrechnen.'],
  ik:[0,1],
  steps:[
@@ -4455,7 +4458,7 @@ const LEVELS=[
   einfach:{text:`Ben trinkt um 8 Uhr eine Dose mit 80 mg. Stell den Start auf 80. Stell die Stunden bis zur Hälfte auf 5. Schau dann in die Tabelle.`},
   profi:{text:`${OP('Stelle')} das Modell für Bens Dose ein: Anfangswert 80 mg, ${T('halbwertszeit')} 5 h. ${OP('Beschreibe')} danach den Verlauf mit der Wertetabelle.`},
   hints:['Der erste Regler ist der Start, der zweite die Zeit bis zur Hälfte.','Eine Dose hat 80 mg. Die Infokarte nennt die Zeit bis zur Hälfte.','Stell zuerst den Start auf die Menge einer Dose. Such dann in der Infokarte, nach wie vielen Stunden die Hälfte da ist.']},
- {type:'beispiel',blatt:'P1',wechsel:'Text → Formel',title:'So rechnet Mia',wer:'Mia (Redaktion)',
+ {type:'beispiel',wechsel:'Text → Formel',title:'So rechnet Mia',wer:'Mia (Redaktion)',
   text:`Mia hat um 15 Uhr insgesamt 120 mg Koffein getrunken. Sie berechnet den Rest um 22:30 Uhr mit dem ${T('zerfallsmodell')}.`,
   zeilen:['Modell: '+K('M(t)=120\\,\\text{mg}\\cdot\\left(\\tfrac12\\right)^{t/(5\\,\\text{h})}'),
           'Von 15 Uhr bis 22:30 Uhr: '+K('7{,}5\\,\\text{h}:5\\,\\text{h}=')+' ___ Halbwertszeiten',
@@ -4479,7 +4482,7 @@ const LEVELS=[
    ['Im Zerfallsmodell '+K('N(t)=N_0\\cdot\\left(\\tfrac12\\right)^{t/T_{1/2}}')+' zählt der Exponent ',['die vergangenen Halbwertszeiten','die vergangenen Stunden'],0,'.<br>'],
    ['Der Bestand wird ',['nie genau null','nach zwei Halbwertszeiten null','nach vier Halbwertszeiten null'],0,'.']],
   zusatz:`<p>Nach ${K('n')} Halbwertszeiten ist der Anteil ${K('\\left(\\tfrac12\\right)^n')} da, egal wie groß der Startwert ist: 50 %, 25 %, 12,5 % …</p>`,
-  okfb:'Dein ausgefüllter Merkkasten liegt jetzt im Ordner.',
+  okfb:'Dein ausgefüllter Merkkasten liegt jetzt im Ordner. Füll jetzt im Tafelbild rechts die Lücken.',
   hints:['Beim zweiten Mal halbierst du den Rest, nicht den Anfang.','In Mias Rechnung stand im Exponenten 1,5. Was zählt diese Zahl?','Die Hälfte einer positiven Zahl ist wieder positiv.']}
 ]},
 /* ===== 2 Partneraufgabe ===== */
@@ -4520,7 +4523,7 @@ const LEVELS=[
  boss:{name:'Jonas',role:'Layout: „Es kommt nur rein, was stimmt.“',ava:'🗞️',bar:'Zweifel',win:'Jonas gibt den Faktencheck für den Druck frei!'},steps:[
  {type:'info',html:()=>person(`<p>Vor dem Druck prüfe ich meine Bedingungen. Urteil oben, eine Rechnung zum Nachrechnen, höchstens fünf Sätze. Zeigt mir, was stimmt.</p>`,KF_BOSS)+
    `<div class="merke spiel"><b>So funktioniert ein Gegner:</b> Jede gelöste Aufgabe senkt die Zweifel. Du wählst selbst, womit du anfängst. Beim ersten Versuch gibt es bis zu 15 ⭐ pro Aufgabe, nach Fehlern weniger. Hilfen sind immer frei und kosten keine Sterne, auch der 🔁 Rückblick auf die passende Aufgabe der Lernstation. Gegebene Werte findest du unter 📂. Im Shop tauschst du Sterne gegen Quiz-Joker (50:50 für 10 ⭐, +15 s für 5 ⭐).</div>`},
- {type:'mcq',blatt:'G1',recap:[1,0],title:'Ben oder der Zettel?',
+ {type:'mcq',recap:[1,0],title:'Ben oder der Zettel?',
   text:`Ben sagt: Um Mitternacht ist nichts mehr da. Der Zettel sagt: Es ist noch etwa ein Viertel da. ${OP('Entscheide')} mit einer Rechnung für 0 Uhr, wer recht hat.`,
   q:'Wer hat recht?',o:[
    {t:'Der Zettel: Um 0 Uhr sind noch 20 mg von 80 mg da.',ok:1,fb:'Genau: 10 Stunden sind zwei Halbwertszeiten. 80 mg, 40 mg, 20 mg. Ben rechnet mit einem festen Betrag.'},
@@ -4560,7 +4563,7 @@ const LEVELS=[
  {type:'write',title:'Der Faktencheck: Richtig ist …',text:`${OP('Formuliere')} für den Faktencheck einen Satz, der mit „Richtig ist:“ beginnt. Nenne darin, wie viel Koffein um Mitternacht noch da ist.`,save:'richtig',min:30,
   keys:['viertel','20','25'],placeholder:'Richtig ist: …',
   example:'Richtig ist: Um Mitternacht ist im Durchschnitt noch etwa ein Viertel des Koffeins da, rund 20 mg einer Dose.',
-  okfb:'Dein Satz steht im Faktencheck. Übertrage ihn auf das Lernblatt.',missfb:'Nenne, wie viel Koffein noch da ist: in mg, in Prozent oder als Bruchteil.',
+  okfb:'Dein Satz steht im Faktencheck. Füllt jetzt im Tafelbild links die Lücken im Faktencheck.',missfb:'Nenne, wie viel Koffein noch da ist: in mg, in Prozent oder als Bruchteil.',
   starters:['Richtig ist: Um Mitternacht ist noch','Weil seit 14 Uhr zwei Halbwertszeiten vergangen sind,'],
   wb:{w:['halbwertszeit','zerfallsmodell'],s:['Um Mitternacht ist noch etwa … da.','Weil zwei Halbwertszeiten vergangen sind, …']},
   einfach:{text:`${OP('Formuliere')} einen Satz: Wie viel Koffein ist um Mitternacht noch da?`},
